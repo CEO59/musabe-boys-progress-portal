@@ -1,0 +1,11 @@
+[functions.username-login]
+verify_jwt = false
+
+[functions.create-portal-user]
+verify_jwt = true
+
+[functions.parse-mark-sheet]
+verify_jwt = true
+
+[functions.performance-summary]
+verify_jwt = true

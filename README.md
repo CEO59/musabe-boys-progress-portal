@@ -1,92 +1,45 @@
-# Musabe Boys' Secondary School Progress Portal
+# Musabe Boys’ Secondary School Progress Portal
 
-**Live website:** https://ceo59.github.io/musabe-boys-progress-portal/
-
+**Live demo:** https://ceo59.github.io/musabe-boys-progress-portal/  
 **GitHub project:** https://github.com/CEO59/musabe-boys-progress-portal
 
-This is a free static website demo built with HTML, CSS and JavaScript. It includes fictional students, families, teachers, marks and conduct notes.
+This is the school’s fictional online demo. It contains 500 generated students, 20 example subjects, sample marks, attendance, assignments and family notes across Forms I–IV and sections A–H. Every person and score in the public demo is fictional. Do not enter real student information here.
 
-## Demo accounts
+## Demo sign-ins
 
-### Administrator
-
-| Name | Username | Password |
-| --- | --- | --- |
-| Amina Mtemi | admin | Admin2026! |
-
-The admin can change the school name, motto, year and term; add students and linked parent accounts; edit student and parent account details; add subjects; and publish announcements.
-
-### Teachers
-
-| Name | Username | Password |
-| --- | --- | --- |
-| Rehema Nyerere | teacher1 | Musabe2026! |
-| Peter Mushi | teacher2 | Teach456! |
-| Neema Magesa | teacher3 | Teach789! |
-
-Teachers can record marked tests, examinations, assignments, practicals and quizzes, with term and feedback details. They can also log attendance, post assignments, share respectful family conduct notes, search the school directory, export CSV files and view school rankings.
-
-### Parent and guardian accounts
-
-All parent usernames follow family01 through family32. The password for each is Family followed by the listed number and ! (for example, family01 uses Family101!).
-
-| Student | Parent or guardian | Username | Password |
+| Role | Name | Username | Password |
 | --- | --- | --- | --- |
-| Amani Joseph | Mariam Joseph | family01 | Family101! |
-| Baraka Emmanuel | Emmanuel Baraka | family02 | Family102! |
-| Daniel Peter | Neema Peter | family03 | Family103! |
-| Elia Michael | Grace Michael | family04 | Family104! |
-| Faraji David | David Faraji | family05 | Family105! |
-| Hassan Ibrahim | Asha Ibrahim | family06 | Family106! |
-| Juma Samuel | Samuel Juma | family07 | Family107! |
-| Kelvin Moses | Moses Kelvin | family08 | Family108! |
-| Lucas Mushi | Rehema Mushi | family09 | Family109! |
-| Musa Kweka | Daniel Kweka | family10 | Family110! |
-| Nassor Ali | Halima Ali | family11 | Family111! |
-| Omari Juma | Agnes Juma | family12 | Family112! |
-| Pascal George | Peter George | family13 | Family113! |
-| Rashid Suleiman | Fatma Suleiman | family14 | Family114! |
-| Said Hamisi | Hawa Hamisi | family15 | Family115! |
-| Samuel Nyerere | Rose Nyerere | family16 | Family116! |
-| Shabani Ally | John Ally | family17 | Family117! |
-| Thomas Magesa | Elizabeth Magesa | family18 | Family118! |
-| Victor Mtemi | Anna Mtemi | family19 | Family119! |
-| William Mhando | Joseph Mhando | family20 | Family120! |
-| Yusuph Kondo | Amina Kondo | family21 | Family121! |
-| Zakaria Nnko | Paul Nnko | family22 | Family122! |
-| Adam Selemani | Saada Selemani | family23 | Family123! |
-| Daudi Mkapa | Martha Mkapa | family24 | Family124! |
-| Emmanuel Mwakalinga | Zawadi Mwakalinga | family25 | Family125! |
-| George Kileo | Hassan Kileo | family26 | Family126! |
-| Ismail Mapunda | Zainabu Mapunda | family27 | Family127! |
-| Jabir Mwakasege | Mary Mwakasege | family28 | Family128! |
-| Khamis Mfaume | Yohana Mfaume | family29 | Family129! |
-| Michael Mollel | Ruth Mollel | family30 | Family130! |
-| Raymond Mbilinyi | Esther Mbilinyi | family31 | Family131! |
-| Salim Msuya | Juma Msuya | family32 | Family132! |
+| Administrator | Amina Mtemi | `admin` | `Admin2026!` |
+| Teacher | Rehema Nyerere | `teacher1` | `Musabe2026!` |
+| Teacher | Peter Mushi | `teacher2` | `Teach456!` |
+| Teacher | Neema Magesa | `teacher3` | `Teach789!` |
+| Parent | Mariam Joseph · Amani Joseph | `family01` | `Family101!` |
+| Parent | Emmanuel Baraka · Baraka Emmanuel | `family02` | `Family102!` |
+| Parent | Grace Michael · Elia Michael | `family04` | `Family104!` |
 
-Parents see the results, assignments, attendance and conduct notes linked to their own child. The ranking page is reserved for teachers and the administrator.
+The other fictional parent usernames are `family03` through `family32`, then `family033` through `family500`. For student number **n**, the password is `Family` + (**100 + n**) + `!` (for example, student 33 uses `Family133!`). The student directory shows all generated student and family names; staff can export it as CSV.
 
-## Included academic areas
+These credentials are public because this is a synthetic demo. The production configuration does not show or accept these logins.
 
-- 32 fictional students spread across Forms I–IV, in A and B sections.
-- 15 subjects: Civics, History, Geography, Kiswahili, English Language, Literature in English, Basic Mathematics, Physics, Chemistry, Biology, Commerce, Book-keeping, Business Studies, ICT and Chinese.
-- Assessment scorebook with percentages, term, assessment type and teacher feedback.
-- Average per subject and overall average calculated with equal subject weight.
-- Daily attendance records and attendance summaries.
-- Assignments with class, instructions and due date.
-- Parent-visible conduct and wellbeing notes with a school action and parent acknowledgement.
-- School announcements and editable school identity.
-- Teacher-only school rankings, printable parent report view and CSV export.
+## What the demo includes
 
-## Data sync and the current demo
+- Individual parent views for linked student scores, subject averages, assignments, attendance, teacher messages, conduct notes and teacher-approved progress summaries. Rankings are available only to teachers and admins.
+- Teacher score entry and score corrections with a required reason. The portal calculates each mark as a percentage, averages assessments by subject, applies admin-set subject weights, and gives tied students the same rank.
+- A printable class mark-sheet CSV with student IDs, import of manually prepared or ChatGPT-formatted CSV, and a review screen for every row. Photo extraction is available in the production code after the school configures Supabase and approves OpenAI API processing.
+- Admin tools for school settings, students, family links, subjects and weights, announcements, and secure account invitations and access control when connected to the school backend.
+- Teacher-only performance trend drafts. The public demo generates clearly labeled examples from simple rules over fictional records; it does not call an AI model or send data anywhere.
+- Fast responsive pages, search, class filters, exports, printing, calendar and live updates. The demo syncs between tabs in one browser only.
 
-Edits save in the current browser. When the site is open in multiple tabs in the same browser, updates are sent to those tabs immediately. A parent using a different phone or computer will not see a teacher's changes from this static demo. Cross-device real-time sync needs a shared backend database and secure server-side sign-in; GitHub Pages alone does not provide that.
+The 20 subjects are examples for reviewing the interface. Admins can adjust them and their weights to the school’s approved curriculum.
 
-The demo usernames and passwords are included in the public website code. Do not enter real student marks, family details or disciplinary records here. For real school use, connect a backend with proper authentication, per-role permissions, encrypted connections, backups and a data retention policy.
+## Production setup
 
-## School logo and product references
+The default public site is intentionally in demo mode. Production uses the school’s Supabase project, secure invitations and database row-level security. Apply the schema and follow [the Supabase setup guide](supabase/README.md) before switching `config.js` to `mode: 'supabase'`.
 
-The logo included here is the Musabe Schools logo published on the official [Musabe Boys Secondary School page](https://www.musabeschools.ac.tz/schools/boys-secondary). That page also describes the Forms I–IV school, academic and character focus, and business and Chinese options reflected in this demo.
+The school’s Supabase URL and public publishable key are configured in `config.js`. The Supabase service-role key and OpenAI API key must stay in Supabase server-side secrets. Integrated photo extraction and performance drafts require school approval and OpenAI API billing; API billing is separate from a ChatGPT subscription. No school project URL, key, or API secret was provided here, so the live link remains the fictional demo until the school supplies and configures its service.
 
-Portal features were informed by the public documentation for [SFUSD ParentVUE](https://www.sfusd.edu/services/family-supports-services/family-school-communications/family-portal-parentvue/parentvue-features), including gradebook details, attendance, assignments, calendar and teacher messages; [St George's British International School parent portal](https://www.stgeorge.school.it/parents/portal), including reports, timetable, attendance, communications and calendar; and the University of Oxford's [Student Self Service](https://www.ox.ac.uk/students/academic/guidance/student-self-service) documentation for academic records and assessment history. The interface, wording and fictional data here were created for this Musabe demo.
+The static Pages front end remains on GitHub’s free Pages plan. Real school data belongs only in the school-managed backend, with the school’s chosen backups, retention policy, and account recovery configured first.
+
+## Logo and inspiration
+
+The Musabe Schools logo in the site comes from the official [Musabe Boys Secondary School page](https://www.musabeschools.ac.tz/schools/boys-secondary). Portal feature patterns were informed by [SFUSD ParentVUE](https://www.sfusd.edu/services/family-supports-services/family-school-communications/family-portal-parentvue/parentvue-features), [St George’s parent portal](https://www.stgeorge.school.it/parents/portal), and [Oxford Student Self Service](https://www.ox.ac.uk/students/academic/guidance/student-self-service). The UI and all demonstration content are original to this project.
