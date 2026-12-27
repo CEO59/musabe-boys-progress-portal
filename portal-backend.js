@@ -22,6 +22,11 @@
     });
     return true;
   }
+  function authFlowRedirect(flow) {
+    const url = new URL(window.location.pathname, window.location.origin);
+    url.searchParams.set('auth', flow);
+    return url.toString();
+  }
   async function currentProfile() {
     const db = requireClient();
     const { data: sessionData } = await db.auth.getSession();
@@ -71,13 +76,15 @@
   }
   async function load(profile) {
     const db = requireClient();
-    const [profiles, students, guardians, subjects, scores, attendanceRows, disciplineRows, acknowledgements, assignments, announcements, events, messages, reads, absences, summaries, settingRows] = await Promise.all([
-      rows('portal_profiles', 'id,username,display_name,role,active'), rows('students'), rows('guardian_links'), rows('subjects'),
+    const supportFlagsRequest = profile.role === 'parent' ? Promise.resolve([]) : rows('student_support_flags');
+    const [profiles, students, guardians, supportFlags, subjects, scores, attendanceRows, disciplineRows, acknowledgements, assignments, announcements, events, messages, reads, absences, summaries, settingRows] = await Promise.all([
+      rows('portal_profiles', 'id,username,display_name,role,active'), rows('students'), rows('guardian_links'), supportFlagsRequest, rows('subjects'),
       rows('scores'), rows('attendance'), rows('discipline_notes'), rows('discipline_acknowledgements'), rows('assignments'),
       rows('announcements'), rows('calendar_events'), rows('portal_messages'), rows('message_reads'), rows('absence_requests'),
       rows('ai_summaries'), rows('portal_settings')
     ]);
     const profileById = byId(profiles);
+    const supportFlagIds = new Set(supportFlags.map(flag => flag.student_id));
     const guardiansByStudent = new Map();
     guardians.forEach(link => {
       const linked = guardiansByStudent.get(link.student_id) || [];
@@ -101,7 +108,8 @@
       const guardian = firstLink ? profileById.get(firstLink.parent_id) : null;
       return { id: student.id, studentCode: student.student_code, name: student.name, form: student.form || classNameForm(student.class_name),
         className: student.class_name, house: student.house || '', parent: guardian?.display_name || '', parentUser: guardian?.username || '',
-        guardianId: guardian?.id || null, attendance: counts.get(student.id) || { present: 0, absent: 0, late: 0 }, active: student.active };
+        guardianId: guardian?.id || null, attendance: counts.get(student.id) || { present: 0, absent: 0, late: 0 }, active: student.active,
+        needsSupport: supportFlagIds.has(student.id) };
     });
     state.subjects = subjects.filter(item => item.active).map(item => item.name);
     state.subjectWeights = Object.fromEntries(subjects.map(item => [item.name, Number(item.weight || 1)]));
@@ -173,6 +181,20 @@
       return;
     }
     if (profile.role === 'admin' || profile.role === 'teacher') {
+      const previousStudents = byId(previous.students);
+      const changedSupportFlags = (next.students || []).filter(student => Boolean(student.needsSupport) !== Boolean(previousStudents.get(student.id)?.needsSupport));
+      const flaggedStudents = changedSupportFlags.filter(student => student.needsSupport);
+      const clearedStudentIds = changedSupportFlags.filter(student => !student.needsSupport).map(student => student.id);
+      if (flaggedStudents.length) {
+        const { error } = await db.from('student_support_flags').upsert(flaggedStudents.map(student => ({
+          student_id: student.id, updated_by: profile.id, updated_at: new Date().toISOString()
+        })), { onConflict: 'student_id' });
+        if (error) throw error;
+      }
+      if (clearedStudentIds.length) {
+        const { error } = await db.from('student_support_flags').delete().in('student_id', clearedStudentIds);
+        if (error) throw error;
+      }
       await upsertChanged(next, previous, 'scores', 'scores', item => ({ id: item.id, student_id: item.studentId, subject: item.subject,
         assessment: item.assessment, category: item.category || 'Test', term: item.term, academic_year: next.settings.year,
         score: item.score, max_score: item.maxScore, recorded_on: item.date, feedback: item.feedback || '', edit_reason: item.editReason || '',
@@ -211,8 +233,16 @@
       }
     }
     if (profile.role === 'admin') {
-      await upsertChanged(next, previous, 'students', 'students', item => ({ id: item.id, student_code: item.studentCode || item.id,
-        name: item.name, form: item.form, class_name: item.className, house: item.house || '', active: item.active !== false }));
+      const previousStudents = byId(previous.students);
+      const changedStudentRecords = (next.students || []).filter(student => {
+        const before = previousStudents.get(student.id);
+        return !before || ['studentCode', 'name', 'form', 'className', 'house', 'active'].some(key => student[key] !== before[key]);
+      });
+      if (changedStudentRecords.length) {
+        const { error } = await db.from('students').upsert(changedStudentRecords.map(item => ({ id: item.id, student_code: item.studentCode || item.id,
+          name: item.name, form: item.form, class_name: item.className, house: item.house || '', active: item.active !== false })));
+        if (error) throw error;
+      }
       const oldSubjects = new Set(previous.subjects || []);
       const newSubjects = new Set(next.subjects || []);
       const adds = [...newSubjects].filter(name => !oldSubjects.has(name));
@@ -242,9 +272,17 @@
     }
   }
   async function createUser(input) {
-    const { data, error } = await requireClient().functions.invoke('create-portal-user', { body: input });
+    const { data, error } = await requireClient().functions.invoke('create-portal-user', { body: { ...input, redirectTo: authFlowRedirect('set-password') } });
     if (error || data?.error) throw new Error(data?.error || error?.message || 'Account invitation failed.');
     return data;
+  }
+  async function requestPasswordReset(email) {
+    const { error } = await requireClient().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: authFlowRedirect('reset-password') });
+    if (error) throw error;
+  }
+  async function updatePassword(password) {
+    const { error } = await requireClient().auth.updateUser({ password });
+    if (error) throw error;
   }
   async function setUserActive(userId, active) {
     const { error } = await requireClient().from('portal_profiles').update({ active: Boolean(active) }).eq('id', userId);
@@ -268,11 +306,11 @@
       clearTimeout(realtimeTimer);
       realtimeTimer = setTimeout(callback, 500);
     };
-    ['portal_profiles', 'students', 'subjects', 'portal_settings', 'scores', 'attendance', 'discipline_notes', 'assignments', 'announcements', 'calendar_events', 'portal_messages', 'absence_requests', 'ai_summaries'].forEach(table => {
+    ['portal_profiles', 'students', 'student_support_flags', 'subjects', 'portal_settings', 'scores', 'attendance', 'discipline_notes', 'assignments', 'announcements', 'calendar_events', 'portal_messages', 'absence_requests', 'ai_summaries'].forEach(table => {
       realtimeChannel.on('postgres_changes', { event: '*', schema: 'public', table }, debouncedRefresh);
     });
     realtimeChannel.subscribe();
   }
   async function signOut() { await requireClient().auth.signOut(); }
-  window.MusabeBackend = { setup, currentProfile, signIn, load, persist, createUser, setUserActive, parseMarkSheet, draftSummary, subscribe, signOut, defaults, clone };
+  window.MusabeBackend = { setup, currentProfile, signIn, load, persist, createUser, requestPasswordReset, updatePassword, setUserActive, parseMarkSheet, draftSummary, subscribe, signOut, defaults, clone };
 })();

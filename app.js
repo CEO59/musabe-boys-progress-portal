@@ -75,7 +75,8 @@ function makeSeedData() {
   const students = studentSeeds.map((student, index) => ({
     ...student,
     attendance: { present: 43 + (index % 6), absent: index % 4 === 0 ? 2 : index % 3 === 0 ? 1 : 0, late: index % 5 },
-    active: true
+    active: true,
+    needsSupport: false
   }));
   const today = new Date().toISOString().slice(0, 10);
   return {
@@ -169,6 +170,7 @@ function getSession() {
 }
 let currentUser = getSession();
 let activeView = 'overview';
+let rankingFormFilter = 'all';
 let scoreFilter = 'all';
 let scorePage = 1;
 let pendingMarkRows = [];
@@ -264,6 +266,36 @@ function navItems() {
   ];
 }
 
+function updateViewUrl(view, push = false) {
+  const url = new URL(window.location.href);
+  if (view === 'overview') url.searchParams.delete('view');
+  else url.searchParams.set('view', view);
+  if (view !== 'rankings') url.searchParams.delete('form');
+  window.history[push ? 'pushState' : 'replaceState']({ portalView: view }, '', url);
+}
+function formFilterFromUrl() {
+  const form = new URLSearchParams(window.location.search).get('form');
+  return ['1', '2', '3', '4'].includes(form) ? form : 'all';
+}
+function viewIsAllowed(view) { return navItems().some(([id]) => id === view); }
+function changeView(view, push = true) {
+  if (!viewIsAllowed(view)) return;
+  const changed = activeView !== view;
+  activeView = view;
+  if (view !== 'rankings') rankingFormFilter = 'all';
+  if (changed && push) updateViewUrl(view, true);
+  renderShell();
+}
+window.addEventListener('popstate', () => {
+  if (!currentUser) { render(); return; }
+  const requested = new URLSearchParams(window.location.search).get('view') || 'overview';
+  const allowed = viewIsAllowed(requested);
+  activeView = allowed ? requested : 'overview';
+  if (!allowed) updateViewUrl('overview');
+  rankingFormFilter = activeView === 'rankings' ? formFilterFromUrl() : 'all';
+  renderShell();
+});
+
 function render() {
   if (!currentUser) { renderLogin(); return; }
   renderShell();
@@ -290,6 +322,9 @@ function renderLogin() {
           <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required></div>
           <button class="primary-btn login-submit" type="submit" ${SUPABASE_MODE && !BACKEND_READY ? 'disabled' : ''}>Sign in <span aria-hidden="true">→</span></button>
         </form>
+        ${SUPABASE_MODE && BACKEND_READY ? `<button class="text-btn" id="show-password-reset" type="button">Forgot your password?</button>
+        <form id="password-reset-form" class="login-form" hidden><div class="field"><label for="reset-email">Account email</label><input id="reset-email" name="email" type="email" autocomplete="email" placeholder="Enter your school account email" required></div><button class="primary-btn" type="submit">Send reset link</button><button class="text-btn" id="cancel-password-reset" type="button">Back to sign in</button></form>
+        <div class="callout login-notice" id="password-reset-result" hidden><strong>Check your email</strong>If an account uses that email address, a password-reset link will be sent.<button class="text-btn" id="back-from-password-reset" type="button">Back to sign in</button></div>` : ''}
         ${demoPanel}
       </div></section>
     </div>`;
@@ -308,6 +343,8 @@ function renderLogin() {
         remoteSnapshot = window.MusabeBackend.clone(data);
         window.MusabeBackend.subscribe(currentUser, receiveLatestData);
         activeView = 'overview';
+        rankingFormFilter = 'all';
+        updateViewUrl('overview');
         render();
       } catch (error) { toast(error.message || 'Sign-in failed.'); }
       return;
@@ -317,7 +354,37 @@ function renderLogin() {
     currentUser = user;
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ username: user.username }));
     activeView = 'overview';
+    rankingFormFilter = 'all';
+    updateViewUrl('overview');
     render();
+  });
+  const resetForm = document.getElementById('password-reset-form');
+  const resetResult = document.getElementById('password-reset-result');
+  document.getElementById('show-password-reset')?.addEventListener('click', () => {
+    document.getElementById('login-form').hidden = true;
+    document.getElementById('show-password-reset').hidden = true;
+    resetResult.hidden = true;
+    resetForm.hidden = false;
+    document.getElementById('reset-email').focus();
+  });
+  document.getElementById('cancel-password-reset')?.addEventListener('click', () => {
+    resetForm.hidden = true;
+    document.getElementById('login-form').hidden = false;
+    document.getElementById('show-password-reset').hidden = false;
+  });
+  document.getElementById('back-from-password-reset')?.addEventListener('click', () => {
+    resetResult.hidden = true;
+    document.getElementById('login-form').hidden = false;
+    document.getElementById('show-password-reset').hidden = false;
+  });
+  resetForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const email = String(new FormData(resetForm).get('email') || '').trim();
+    try {
+      await window.MusabeBackend.requestPasswordReset(email);
+      resetForm.hidden = true;
+      resetResult.hidden = false;
+    } catch (error) { toast(error.message || 'Could not send the password-reset email.'); }
   });
   app.querySelectorAll('.demo-account').forEach(button => button.addEventListener('click', () => {
     const account = allUsers.find(user => user.username === button.dataset.user);
@@ -326,6 +393,46 @@ function renderLogin() {
     document.getElementById('password').value = account.password;
     document.getElementById('username').focus();
   }));
+}
+
+function clearPasswordRoute() {
+  const url = new URL(window.location.href);
+  ['auth', 'view', 'form', 'code', 'type', 'error', 'error_description'].forEach(key => url.searchParams.delete(key));
+  url.hash = '';
+  window.history.replaceState({}, '', url);
+}
+function renderPasswordFlow(flow) {
+  const invitation = flow === 'set-password';
+  app.innerHTML = `
+    <div class="login-page">
+      <section class="login-visual">
+        <div class="login-brand"><img class="official-logo" src="assets/musabe-schools-logo.png" alt="Musabe Schools official logo"><div class="login-school">${esc(data.settings.schoolName)}</div></div>
+        <div class="login-kicker"><p class="eyebrow">Secure account access</p><h1>One school.<br>Every learner seen.</h1><p>Choose a password to securely access your school portal.</p></div>
+      </section>
+      <section class="login-panel"><div class="login-box">
+        <p class="eyebrow">${invitation ? 'Invitation' : 'Password recovery'}</p>
+        <h2>${invitation ? 'Set your password' : 'Reset your password'}</h2>
+        <p>Use at least eight characters. You will be signed in after saving.</p>
+        <form id="password-update-form" class="login-form">
+          <div class="field"><label for="new-password">New password</label><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
+          <div class="field"><label for="confirm-password">Confirm new password</label><input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+          <button class="primary-btn login-submit" type="submit">Save password</button>
+        </form>
+      </div></section>
+    </div>`;
+  document.getElementById('password-update-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const password = String(values.get('password') || '');
+    if (password.length < 8) { toast('Use a password with at least eight characters.'); return; }
+    if (password !== values.get('confirmPassword')) { toast('The passwords do not match.'); return; }
+    try {
+      await window.MusabeBackend.updatePassword(password);
+      clearPasswordRoute();
+      await initializePortal();
+      toast('Password saved. You are signed in.');
+    } catch (error) { toast(error.message || 'Could not save the password.'); }
+  });
 }
 
 function renderShell() {
@@ -346,15 +453,20 @@ function renderShell() {
     '<div class="nav-label">Workspace</div><nav class="nav-list">' + nav.map(([id, icon, label]) => '<button class="nav-link ' + (activeView === id ? 'active' : '') + '" data-view="' + id + '"><span class="nav-icon">' + icon + '</span><span>' + label + '</span></button>').join('') + '</nav>' +
     '<div class="side-spacer"></div><div class="side-note"><strong>' + roleTitle + '</strong>' + roleSummary + '</div>' +
     '<div class="profile-mini"><div class="avatar">' + initials(currentUser.name) + '</div><div class="profile-copy"><strong>' + esc(currentUser.name) + '</strong><span>' + esc(currentUser.title) + '</span></div><button class="logout" title="Sign out" aria-label="Sign out">↪</button></div></aside>' +
-    '<section class="main-area"><header class="topbar"><div class="crumb">Portal <span>/</span> <strong>' + pageName + '</strong></div><div class="top-actions"><span class="sync-badge"><i></i> ' + (SUPABASE_MODE ? 'School portal · live updates' : 'Fictional demo · synced tabs') + '</span><span class="top-date">' + todayLabel() + '</span>' + childPicker + '<span class="school-year">' + esc(data.settings.term) + ' · ' + esc(data.settings.year) + '</span></div></header><main class="content" id="page-content"></main></section></div>';
+    '<section class="main-area"><header class="topbar"><div class="crumb">Portal <span>/</span> <strong>' + pageName + '</strong></div><div class="top-actions"><span class="sync-badge"><i></i> ' + (SUPABASE_MODE ? 'School portal · live updates' : 'Fictional demo · synced tabs') + '</span><span class="top-date">' + todayLabel() + '</span>' + childPicker + '<button class="mobile-signout" type="button" title="Sign out" aria-label="Sign out">↪</button><span class="school-year">' + esc(data.settings.term) + ' · ' + esc(data.settings.year) + '</span></div></header><main class="content" id="page-content"></main></section></div>';
   app.querySelector('.brand-name').textContent = data.settings.schoolName.toUpperCase();
   document.getElementById('child-switcher')?.addEventListener('change', event => { currentUser.studentId = event.target.value; renderShell(); });
-  app.querySelector('.logout').addEventListener('click', async () => {
-    if (SUPABASE_MODE && BACKEND_READY) await window.MusabeBackend.signOut();
-    currentUser = null;
-    sessionStorage.removeItem(SESSION_KEY);
-    render();
-  });
+  app.querySelectorAll('.logout, .mobile-signout').forEach(button => button.addEventListener('click', async () => {
+    try {
+      if (SUPABASE_MODE && BACKEND_READY) await window.MusabeBackend.signOut();
+      currentUser = null;
+      sessionStorage.removeItem(SESSION_KEY);
+      activeView = 'overview';
+      rankingFormFilter = 'all';
+      updateViewUrl('overview');
+      render();
+    } catch (error) { toast('Sign out failed: ' + (error.message || 'please try again.')); }
+  }));
   const content = document.getElementById('page-content');
   if (activeView === 'record' && currentUser.role !== 'parent') content.innerHTML = recordPage();
   else if (activeView === 'imports' && currentUser.role !== 'parent') content.innerHTML = markImportPage();
@@ -436,9 +548,9 @@ function parentOverview() {
 function studentsDirectoryPage() {
   const students = [...activeStudents()].sort((a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name));
   return welcome(currentUser.name, currentUser.role === 'admin' ? 'Administrator workspace' : 'Teacher workspace', 'Student directory', students.length + ' students across Forms I–IV. User passwords are never shown in the directory.', '') +
-    '<section class="panel"><div class="panel-pad"><div class="panel-head"><div><h2 class="panel-title">Student and family records</h2><p class="panel-subtitle">Search by student, class or parent name</p></div><div class="filter-row"><input id="student-search" placeholder="Search students" aria-label="Search students"><select id="form-filter"><option value="all">All forms</option>' + [1, 2, 3, 4].map(form => '<option value="' + form + '">Form ' + ['I', 'II', 'III', 'IV'][form - 1] + '</option>').join('') + '</select><button class="secondary-btn" id="export-students">Export CSV</button></div></div>' +
-    '<div class="table-wrap"><table id="students-table"><thead><tr><th>Student</th><th>Class</th><th>House</th><th>Average</th><th>Attendance</th><th>Family contact</th>' + (currentUser.role === 'admin' ? '<th>Parent username</th><th>Actions</th>' : '') + '</tr></thead><tbody>' +
-    students.map(student => '<tr data-student-row data-form="' + student.form + '" data-search="' + esc((student.name + ' ' + student.className + ' ' + student.parent).toLowerCase()) + '"><td><div class="student-cell"><span class="mini-avatar">' + initials(student.name) + '</span><strong>' + esc(student.name) + '</strong></div></td><td>' + esc(student.className) + '</td><td>' + esc(student.house) + '</td><td><span class="score-pill">' + fmt(studentAverage(student.id)) + '</span></td><td>' + attendanceOf(student.id).present + ' present</td><td>' + esc(student.parent) + '</td>' + (currentUser.role === 'admin' ? '<td><code>' + esc(student.parentUser || 'Not linked') + '</code></td><td><button class="text-btn" data-edit-student="' + student.id + '">Edit</button></td>' : '') + '</tr>').join('') +
+    '<section class="panel"><div class="panel-pad"><div class="panel-head"><div><h2 class="panel-title">Student and family records</h2><p class="panel-subtitle">Search by student, class or parent name. Support flags are visible only to staff.</p></div><div class="filter-row"><input id="student-search" placeholder="Search students" aria-label="Search students"><select id="form-filter"><option value="all">All forms</option>' + [1, 2, 3, 4].map(form => '<option value="' + form + '">Form ' + ['I', 'II', 'III', 'IV'][form - 1] + '</option>').join('') + '</select><select id="support-filter" aria-label="Filter by support status"><option value="all">All support statuses</option><option value="flagged">Needs support</option><option value="clear">Not flagged</option></select><button class="secondary-btn" id="export-students">Export CSV</button></div></div>' +
+    '<div class="table-wrap"><table id="students-table"><thead><tr><th>Student</th><th>Class</th><th>House</th><th>Average</th><th>Attendance</th><th>Family contact</th><th>Support status</th>' + (currentUser.role === 'admin' ? '<th>Parent username</th><th>Actions</th>' : '') + '</tr></thead><tbody>' +
+    students.map(student => '<tr data-student-row data-form="' + student.form + '" data-support="' + (student.needsSupport ? 'flagged' : 'clear') + '" data-search="' + esc((student.name + ' ' + student.className + ' ' + student.parent).toLowerCase()) + '"><td><div class="student-cell"><span class="mini-avatar">' + initials(student.name) + '</span><strong>' + esc(student.name) + '</strong></div></td><td>' + esc(student.className) + '</td><td>' + esc(student.house) + '</td><td><span class="score-pill">' + fmt(studentAverage(student.id)) + '</span></td><td>' + attendanceOf(student.id).present + ' present</td><td>' + esc(student.parent) + '</td><td><span class="status-tag ' + (student.needsSupport ? 'support-needed' : 'approved') + '">' + (student.needsSupport ? 'Needs support' : 'Not flagged') + '</span> <button class="text-btn" type="button" data-toggle-support="' + esc(student.id) + '" aria-pressed="' + Boolean(student.needsSupport) + '">' + (student.needsSupport ? 'Clear flag' : 'Mark needs support') + '</button></td>' + (currentUser.role === 'admin' ? '<td><code>' + esc(student.parentUser || 'Not linked') + '</code></td><td><button class="text-btn" data-edit-student="' + student.id + '">Edit</button></td>' : '') + '</tr>').join('') +
     '</tbody></table></div></div></section>';
 }
 function adminWorkspacePage() {
@@ -573,11 +685,12 @@ function messagesPage() {
     (messages.length ? '<div class="message-list">' + messages.map(item => '<article class="message-card"><div class="message-card-top"><strong>' + esc(item.subject) + '</strong><span>' + dateLabel(item.date) + '</span></div><p>' + esc(item.body) + '</p><div class="message-meta">' + esc(item.author) + ' · ' + esc(item.studentName) + (isParent ? (item.readByParent ? ' · Read' : ' · New from school') : (item.readByTeacher ? ' · Read' : ' · New from family')) + '</div>' + ((isParent && !item.readByParent) || (!isParent && !item.readByTeacher) ? '<button class="text-btn" data-read-message="' + item.id + '">Mark read</button>' : '') + '</article>').join('') + '</div>' : '<div class="empty">No messages yet. New messages appear here.</div>') + '</div></section>';
 }
 function rankingsPage() {
-  const ranked = activeStudents().slice().sort((a, b) => studentAverage(b.id) - studentAverage(a.id) || a.name.localeCompare(b.name));
+  const ranked = activeStudents().filter(student => rankingFormFilter === 'all' || String(student.form) === rankingFormFilter)
+    .sort((a, b) => studentAverage(b.id) - studentAverage(a.id) || a.name.localeCompare(b.name));
   let lastAverage = null;
   let lastRank = 0;
-  return welcome(currentUser.name, currentUser.role === 'admin' ? 'Admin workspace' : 'Teacher workspace', 'School rankings', 'Current order by average subject percentage across the school.', '') +
-    '<div class="callout" style="margin-bottom:16px"><strong>Staff view only</strong>Parent accounts see their child’s individual progress and do not see comparisons with other students.</div><section class="panel"><div class="panel-pad"><div class="panel-head"><div><h2 class="panel-title">Highest average to lowest</h2><p class="panel-subtitle">Student averages recalculate after a teacher saves assessment marks</p></div><span class="school-year">' + ranked.length + ' students</span></div><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Student</th><th>Class</th><th>Average</th><th>Subjects</th><th>Assessments</th></tr></thead><tbody>' +
+  return welcome(currentUser.name, currentUser.role === 'admin' ? 'Admin workspace' : 'Teacher workspace', 'School rankings', 'Current order by average subject percentage' + (rankingFormFilter === 'all' ? ' across all forms.' : ' within the selected form.'), '') +
+    '<div class="callout" style="margin-bottom:16px"><strong>Staff view only</strong>Parent accounts see their child’s individual progress and do not see comparisons with other students.</div><section class="panel"><div class="panel-pad"><div class="panel-head"><div><h2 class="panel-title">Highest average to lowest</h2><p class="panel-subtitle">Student averages recalculate after a teacher saves assessment marks</p></div><div class="filter-row"><select id="ranking-form-filter" aria-label="Filter rankings by form"><option value="all" ' + (rankingFormFilter === 'all' ? 'selected' : '') + '>All forms</option>' + [1, 2, 3, 4].map(form => '<option value="' + form + '" ' + (rankingFormFilter === String(form) ? 'selected' : '') + '>Form ' + ['I', 'II', 'III', 'IV'][form - 1] + '</option>').join('') + '</select><span class="school-year">' + ranked.length + ' students</span></div></div><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Student</th><th>Class</th><th>Average</th><th>Subjects</th><th>Assessments</th></tr></thead><tbody>' +
     ranked.map((student, index) => {
       const averageKey = studentAverage(student.id).toFixed(2);
       if (averageKey !== lastAverage) { lastRank = index + 1; lastAverage = averageKey; }
@@ -712,7 +825,7 @@ function attachMarkPreviewEvents() {
       feedback: 'Imported from a teacher-reviewed mark sheet.' }));
     pendingMarkRows = []; pendingMarkMeta = null;
     saveData(); toast(selected.length + ' reviewed scores saved. Averages and rankings recalculated.');
-    activeView = 'scorebook'; renderShell();
+    changeView('scorebook');
   });
 }
 function aiTrendsPage() {
@@ -762,7 +875,7 @@ function adminEditStudentValues(student) {
   if (form.elements.parentPassword) form.elements.parentPassword.value = student.parentPassword;
 }
 function attachPageEvents() {
-  app.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => { activeView = button.dataset.view; renderShell(); }));
+  app.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => changeView(button.dataset.view)));
   document.getElementById('download-mark-template')?.addEventListener('click', downloadMarkTemplate);
   document.getElementById('mark-csv-file')?.addEventListener('change', async event => {
     const file = event.target.files?.[0];
@@ -830,8 +943,7 @@ function attachPageEvents() {
       data.scores.push({ id: newRecordId('score'), studentId: values.get('student'), subject: values.get('subject'), assessment: values.get('assessment').trim(), category: values.get('category'), score, maxScore, term: values.get('term'), date: values.get('date'), feedback: values.get('feedback').trim(), createdBy: currentUser.username });
       saveData();
       toast('Assessment saved. The linked parent view has been updated.');
-      activeView = 'scorebook';
-      renderShell();
+      changeView('scorebook');
     });
   }
   const scoreFilterElement = document.getElementById('score-filter');
@@ -1043,19 +1155,46 @@ function attachPageEvents() {
   }));
   const search = document.getElementById('student-search');
   const formFilter = document.getElementById('form-filter');
+  const supportFilter = document.getElementById('support-filter');
   const applyStudentFilter = () => app.querySelectorAll('[data-student-row]').forEach(row => {
     const matchesText = !search || row.dataset.search.includes(search.value.trim().toLowerCase());
     const matchesForm = !formFilter || formFilter.value === 'all' || row.dataset.form === formFilter.value;
-    row.hidden = !(matchesText && matchesForm);
+    const matchesSupport = !supportFilter || supportFilter.value === 'all' || row.dataset.support === supportFilter.value;
+    row.hidden = !(matchesText && matchesForm && matchesSupport);
   });
   if (search) search.addEventListener('input', applyStudentFilter);
   if (formFilter) formFilter.addEventListener('change', applyStudentFilter);
+  if (supportFilter) supportFilter.addEventListener('change', applyStudentFilter);
+  const rankingFormSelect = document.getElementById('ranking-form-filter');
+  if (rankingFormSelect) rankingFormSelect.addEventListener('change', () => {
+    rankingFormFilter = rankingFormSelect.value;
+    const url = new URL(window.location.href);
+    if (rankingFormFilter === 'all') url.searchParams.delete('form');
+    else url.searchParams.set('form', rankingFormFilter);
+    window.history.pushState({ portalView: 'rankings', rankingFormFilter }, '', url);
+    renderShell();
+  });
   const exportStudents = document.getElementById('export-students');
   if (exportStudents) exportStudents.addEventListener('click', () => downloadCsv('musabe-student-directory.csv', studentTableCsv()));
   app.querySelectorAll('[data-edit-student]').forEach(button => button.addEventListener('click', () => {
-    activeView = 'manage'; renderShell();
+    changeView('manage');
     const form = document.getElementById('student-edit-form');
     if (form) { form.elements.studentId.value = button.dataset.editStudent; adminEditStudentValues(byStudent(button.dataset.editStudent)); }
+  }));
+  app.querySelectorAll('[data-toggle-support]').forEach(button => button.addEventListener('click', async () => {
+    const student = byStudent(button.dataset.toggleSupport);
+    if (!student) return;
+    const wasFlagged = Boolean(student.needsSupport);
+    student.needsSupport = !wasFlagged;
+    try {
+      const saved = await saveData();
+      if (saved === false) return;
+      toast(student.needsSupport ? 'Student marked as needing support.' : 'Support flag cleared.');
+      renderShell();
+    } catch (error) {
+      student.needsSupport = wasFlagged;
+      toast('Could not update support status: ' + (error.message || 'please try again.'));
+    }
   }));
   const exportScores = document.getElementById('export-scores');
   if (exportScores) exportScores.addEventListener('click', () => {
@@ -1066,6 +1205,31 @@ function attachPageEvents() {
   if (printButton) printButton.addEventListener('click', () => window.print());
 }
 async function initializePortal() {
+  const authFlow = SUPABASE_MODE ? new URLSearchParams(window.location.search).get('auth') : null;
+  if (authFlow === 'set-password' || authFlow === 'reset-password') {
+    if (!BACKEND_READY) {
+      clearPasswordRoute();
+      render();
+      toast('The school password service is not configured on this site.');
+      return;
+    }
+    try {
+      const profile = await window.MusabeBackend.currentProfile();
+      if (!profile) {
+        clearPasswordRoute();
+        render();
+        toast('This password link is invalid or expired. Ask the school to send a new one.');
+        return;
+      }
+      renderPasswordFlow(authFlow);
+      return;
+    } catch (error) {
+      clearPasswordRoute();
+      render();
+      toast('Could not verify this password link: ' + (error.message || 'please request a new link.'));
+      return;
+    }
+  }
   if (SUPABASE_MODE && BACKEND_READY) {
     try {
       currentUser = await window.MusabeBackend.currentProfile();
@@ -1078,6 +1242,15 @@ async function initializePortal() {
       }
     } catch (error) { backendSetupError = true; console.error('Portal startup failed:', error); }
   }
+  if (currentUser) {
+    const requestedView = new URLSearchParams(window.location.search).get('view') || 'overview';
+    if (viewIsAllowed(requestedView)) activeView = requestedView;
+    else {
+      activeView = 'overview';
+      if (new URLSearchParams(window.location.search).has('view')) updateViewUrl('overview');
+    }
+    rankingFormFilter = activeView === 'rankings' ? formFilterFromUrl() : 'all';
+  } else activeView = 'overview';
   render();
 }
 initializePortal();

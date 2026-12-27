@@ -20,15 +20,26 @@ Deno.serve(async (request) => {
   const email = String(input.email || '').trim().toLowerCase();
   const displayName = String(input.displayName || '').trim();
   const role = String(input.role || 'parent');
+  let redirectTo: URL;
+  try {
+    redirectTo = new URL(String(input.redirectTo || ''));
+  } catch {
+    return json({ error: 'The invitation return address is invalid.' }, 400, origin);
+  }
   const studentIds = Array.isArray(input.studentIds) ? input.studentIds.map(String).filter(Boolean).slice(0, 10) : (input.studentId ? [String(input.studentId)] : []);
   const classNames = Array.isArray(input.classNames) ? input.classNames.map(String).slice(0, 40) : [];
   if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username) || !email.includes('@') || !displayName || !['admin', 'teacher', 'parent'].includes(role)) {
     return json({ error: 'Provide a valid username, email, name, and role.' }, 400, origin);
   }
+  const allowedOrigin = Deno.env.get('ALLOWED_ORIGIN');
+  if (!origin || redirectTo.origin !== origin || (allowedOrigin && origin !== allowedOrigin) || redirectTo.searchParams.get('auth') !== 'set-password') {
+    return json({ error: 'The invitation return address must be this portal’s password setup page.' }, 400, origin);
+  }
   const { data: duplicate } = await admin.from('portal_profiles').select('id').eq('username', username).maybeSingle();
   if (duplicate) return json({ error: 'That username is already in use.' }, 409, origin);
 
   const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: redirectTo.toString(),
     data: { username, display_name: displayName, role: 'parent' }
   });
   if (inviteError || !invited.user) return json({ error: inviteError?.message || 'Invitation could not be sent.' }, 400, origin);
